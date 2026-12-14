@@ -159,4 +159,30 @@ _To be written before Phase 4. The test split stays locked until then._
 
 ## Amendments
 
-_None._
+### 2026-12-14 — Exploratory zero-shot prompt v2
+
+The v1 [closed-book](../results/llm/closed_book/dev_metrics.json) and
+[oracle](../results/llm/oracle/dev_metrics.json) dev outputs motivated this amendment.
+We have already seen those results. Keep v1 as the reference for the primary retrieval
+comparison. Test whether explicit label definitions improve recognition of negative
+findings without sacrificing recognition of inconclusive findings.
+
+Use the same dev PMIDs, Qwen revision, quantization, greedy decoding, evidence conditions,
+system message, JSON schema and parser as section 4. Replace only the first task line in
+the user message with the following text. Preserve the blank line before the next block.
+
+```text
+Predict the study's answer to the exact research question. Check the population, comparison, outcome and any negation in the question.
+Choose "yes" when the study supports an affirmative answer.
+Choose "no" when the study supports a negative answer.
+Choose "maybe" when the study leaves the question unresolved or reports conflicting findings.
+Distinguish your own uncertainty from an inconclusive study. A limitation alone does not make a clear finding inconclusive. A non-significant result alone does not establish absence of an effect.
+Use the supplied documents when available. Without documents, give your best estimate from prior knowledge and acknowledge uncertainty in the rationale. Never invent study details or citations.
+```
+
+Run both systems on dev only. No demonstrations or changes to class priors. Preserve
+separate outputs for each prompt. Within each evidence condition report v2 minus v1
+macro-F1, accuracy, per-class recall, predicted label counts, invalid outputs, fabricated
+citations and paired fixes and regressions. Report all conditions even if scores fall.
+Fewer "maybe" predictions alone do not demonstrate improvement. This experiment does
+not measure retrieval or claim support. Any further wording change gets a new version.
