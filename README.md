@@ -41,6 +41,9 @@ Multi-seed rows: mean ± sample std over seeds. Single runs: value [95% bootstra
   but the oracle LLM still does not beat the fine-tuned classifier on dev.
 - Prompt v1 is frozen (protocol 4.2); it was not changed after seeing these results.
 
+See the [paired error analysis and implementation plan](docs/retrieval-plan.md) for the
+question-level changes, proposed experiments and release checks.
+
 ## How it is evaluated
 
 - **Data:** 1000 expert-labelled PubMedQA questions. Test = the 500 official test questions,
