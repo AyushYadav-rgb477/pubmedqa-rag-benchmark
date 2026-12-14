@@ -76,6 +76,20 @@ GPU steps run on Google Colab (T4) with the notebooks in `notebooks/`:
 
 The majority baseline runs on CPU: `python scripts/run_majority.py --split dev`.
 
+### Exploratory prompt v2
+
+The [registered amendment](docs/experiment-protocol.md#amendments) changes the task
+instructions only. Run both conditions on a GPU with the same model and decoding settings.
+
+```sh
+python scripts/run_llm.py --split dev --system closed_book --prompt-version v2
+python scripts/run_llm.py --split dev --system oracle --prompt-version v2
+```
+
+The CLI defaults to v1. V2 uses its own cache keys and writes under `results/llm/v2/`.
+Use `--limit 3` for a preview that populates only the response cache. Compare each system
+to its own v1 baseline. V2 is restricted to dev and has no reported scores yet.
+
 ### Run integrity
 
 Install the dataset extra with `pip install -e ".[corpus]"` for standalone scoring.

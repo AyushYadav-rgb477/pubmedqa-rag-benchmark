@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from biomedqa.guard import TestSetLockedError
 from biomedqa.labels import LABELS
 from biomedqa.llm.cache import CachedClient, ResponseCache
 from biomedqa.llm.fake import FakeClient
+from biomedqa.prompts import get_prompt, v1, v2
 from biomedqa.systems import majority
 from biomedqa.systems.llm import answer_one, closed_book, llm_stats, oracle, run_system
 from biomedqa.systems.runner import llm_run_hash, run_llm_split
@@ -42,6 +44,83 @@ def scripted(messages) -> str:
     if "Documents:" in user:
         return '```json\n{"answer": "yes", "rationale": "r", "citations": [1]}\n```'
     return '{"answer": "no", "rationale": "r", "citations": [1],}'  # trailing comma
+
+
+def test_v2_only_changes_registered_task():
+    protocol = resolve("docs/experiment-protocol.md").read_text(encoding="utf-8")
+    assert f"```text\n{v2.TASK}\n```" in protocol
+    for docs in ([], ["first\nline", "second"]):
+        expected = v1.build_messages("Does X work?", docs)
+        expected[1]["content"] = expected[1]["content"].replace(v1.TASK, v2.TASK, 1)
+        assert v2.build_messages("Does X work?", docs) == expected
+    assert v2.template_hash() != v1.template_hash()
+    for system in ("oracle", "closed_book"):
+        old = resolve(f"results/llm/{system}/dev_run.json")
+        previous = json.loads(old.read_text(encoding="utf-8"))
+        assert llm_run_hash(LLM_CFG, system) == previous["config_hash"]
+        assert llm_run_hash({**LLM_CFG, "prompt_version": "v2"}, system) != previous["config_hash"]
+
+
+def test_prompt_restrictions(world, tmp_path):
+    with pytest.raises(ValueError, match="unknown prompt"):
+        get_prompt("typo")
+    with pytest.raises(ValueError, match="restricted"):
+        get_prompt("v2", "train")
+    fake = FakeClient(scripted)
+    wrong = CachedClient(fake, ResponseCache(tmp_path / "cache"), "v1")
+    cfg = {**LLM_CFG, "prompt_version": "v2"}
+    with pytest.raises(ValueError, match="cache and prompt"):
+        run_llm_split("oracle", "dev", _dev(world), wrong, cfg, tmp_path)
+    prior = tmp_path / "dev_run.json"
+    prior.write_text('{"prompt_version":"v1"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="different prompt"):
+        run_llm_split("oracle", "dev", _dev(world), fake, cfg, tmp_path)
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("system", ["closed_book", "oracle"])
+def test_v2_cli_preview_run_and_resume(world, tmp_path, monkeypatch, system):
+    from biomedqa.data import pubmedqa
+    from biomedqa.llm import factory
+
+    def loader(*args, **kwargs):
+        return lambda ids, **kw: {i: world["examples"][i] for i in ids}
+
+    fake = FakeClient(scripted)
+    monkeypatch.setattr(pubmedqa, "labeled_loader", loader)
+    monkeypatch.setattr(factory, "make_client", lambda *args: fake)
+    main = runpy.run_path(str(resolve("scripts/run_llm.py")))["main"]
+    args = [
+        "--split",
+        "dev",
+        "--system",
+        system,
+        "--splits-file",
+        str(world["path"]),
+        "--out",
+        str(tmp_path),
+        "--cache-dir",
+        str(tmp_path / "cache"),
+    ]
+    main([*args, "--limit", "1"])
+    assert fake.calls[0][1]["content"].startswith(v1.TASK)
+    args.extend(["--prompt-version", "v2"])
+    main([*args, "--limit", "1"])
+    assert not (tmp_path / "v2").exists()
+    main(args)
+    main(args)
+    assert len(fake.calls) == 1 + len(_dev(world))
+    for messages in fake.calls[1:]:
+        user = messages[1]["content"]
+        assert user.startswith(v2.TASK)
+        assert ("Documents:" in user) == (system == "oracle")
+        assert "CONCLUSION" not in user
+    assert not (tmp_path / system).exists()
+    folder = tmp_path / "v2" / system
+    run = json.loads((folder / "dev_run.json").read_text(encoding="utf-8"))
+    assert run["prompt_version"] == "v2"
+    assert run["prompt_template_sha256"] == v2.template_hash()
+    assert run["cache_hits"] == len(_dev(world))
 
 
 # --- evidence ---------------------------------------------------------------------------------

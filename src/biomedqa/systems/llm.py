@@ -1,4 +1,4 @@
-"""LLM systems: the same prompt v1, only the evidence differs (ADR 0006).
+"""LLM systems share the selected prompt across evidence conditions.
 
 An evidence function maps an example to (evidence PMIDs, evidence texts). Phase 3 adds RAG by
 registering an evidence function built from the retriever.
@@ -12,7 +12,7 @@ from typing import Any
 from biomedqa.data.pubmedqa import Example
 from biomedqa.llm.client import LLMClient
 from biomedqa.parsing import parse_response
-from biomedqa.prompts import v1
+from biomedqa.prompts import get_prompt
 from biomedqa.schema import Prediction
 
 Evidence = tuple[list[str], list[str]]
@@ -38,9 +38,13 @@ def answer_one(
     *,
     system: str,
     cfg_hash: str,
+    prompt_version: str = "v1",
 ) -> Prediction:
+    prompt = get_prompt(prompt_version)
+    if getattr(client, "prompt_version", prompt_version) != prompt_version:
+        raise ValueError("cache and prompt versions differ")
     ids, docs = evidence(example)
-    gen = client.generate(v1.build_messages(example.question, docs))
+    gen = client.generate(prompt.build_messages(example.question, docs))
     parsed = parse_response(gen.text, n_documents=len(docs))
     return Prediction(
         id=example.pmid,
@@ -70,11 +74,21 @@ def run_system(
     *,
     system: str,
     cfg_hash: str,
+    prompt_version: str = "v1",
     progress: Callable[[int, int], None] | None = None,
 ) -> list[Prediction]:
     preds = []
     for i, ex in enumerate(examples, start=1):
-        preds.append(answer_one(ex, client, evidence, system=system, cfg_hash=cfg_hash))
+        preds.append(
+            answer_one(
+                ex,
+                client,
+                evidence,
+                system=system,
+                cfg_hash=cfg_hash,
+                prompt_version=prompt_version,
+            )
+        )
         if progress:
             progress(i, len(examples))
     return preds

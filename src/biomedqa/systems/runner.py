@@ -14,12 +14,12 @@ from typing import Any
 from biomedqa.data.pubmedqa import Example
 from biomedqa.data.splits import DEFAULT_SPLITS_FILE
 from biomedqa.env import collect_versions
-from biomedqa.fileio import staged_outputs, write_json
+from biomedqa.fileio import read_json, staged_outputs, write_json
 from biomedqa.guard import check_split_access
 from biomedqa.hashing import config_hash, sha256_file
 from biomedqa.io import write_predictions
 from biomedqa.llm.client import LLMClient
-from biomedqa.prompts import v1
+from biomedqa.prompts import get_prompt
 from biomedqa.schema import Prediction
 from biomedqa.scoring.report import gold_labels, score_split
 from biomedqa.systems.llm import EVIDENCE, EvidenceFn, llm_stats, run_system
@@ -28,7 +28,8 @@ from biomedqa.systems.llm import EVIDENCE, EvidenceFn, llm_stats, run_system
 def llm_run_hash(llm_cfg: Mapping[str, Any], system: str) -> str:
     """Everything that defines an LLM run's outputs (the cache location does not)."""
     cfg = {k: v for k, v in llm_cfg.items() if k != "cache_dir"}
-    return config_hash({"llm": cfg, "system": system, "prompt_template": v1.template_hash()})
+    prompt = get_prompt(cfg["prompt_version"])
+    return config_hash({"llm": cfg, "system": system, "prompt_template": prompt.template_hash()})
 
 
 def save_run(
@@ -72,6 +73,10 @@ def run_llm_split(
     log_every: int = 10,
 ) -> dict[str, Any]:
     check_split_access(split, allow_test)
+    prompt = get_prompt(llm_cfg["prompt_version"], split)
+    prior = Path(out_dir) / f"{split}_run.json"
+    if prior.exists() and read_json(prior).get("prompt_version") != prompt.PROMPT_VERSION:
+        raise ValueError("output directory contains a different prompt version")
     evidence_fn = evidence or EVIDENCE[system]
     h = llm_run_hash(llm_cfg, system)
     start = time.time()
@@ -81,15 +86,23 @@ def run_llm_split(
             hits = getattr(client, "hits", "?")
             print(f"{system} {split}: {i}/{n} ({time.time() - start:.0f}s, cache hits {hits})")
 
-    preds = run_system(examples, client, evidence_fn, system=system, cfg_hash=h, progress=progress)
+    preds = run_system(
+        examples,
+        client,
+        evidence_fn,
+        system=system,
+        cfg_hash=h,
+        progress=progress,
+        prompt_version=prompt.PROMPT_VERSION,
+    )
     inner: LLMClient = getattr(client, "inner", client)
     run_info = {
         "system": system,
         "split": split,
         "config": dict(llm_cfg),
         "config_hash": h,
-        "prompt_version": v1.PROMPT_VERSION,
-        "prompt_template_sha256": v1.template_hash(),
+        "prompt_version": prompt.PROMPT_VERSION,
+        "prompt_template_sha256": prompt.template_hash(),
         "model_identity": client.identity,
         "generation": client.generation.to_dict(),
         "effective_generation": getattr(inner, "effective_generation", None),
