@@ -14,7 +14,6 @@ disconnect re-uses every cached answer. The test split is refused without --allo
 from __future__ import annotations
 
 import argparse
-import functools
 import json
 from pathlib import Path
 
@@ -23,7 +22,7 @@ from biomedqa.env import configure_safe_env
 configure_safe_env()  # before anything can import JAX / torch
 
 from biomedqa.config import load_config, resolve  # noqa: E402
-from biomedqa.data.pubmedqa import load_all_labeled  # noqa: E402
+from biomedqa.data.pubmedqa import labeled_loader  # noqa: E402
 from biomedqa.data.splits import DEFAULT_SPLITS_FILE, get_split_examples  # noqa: E402
 from biomedqa.guard import check_split_access  # noqa: E402
 from biomedqa.systems.llm import EVIDENCE, answer_one  # noqa: E402
@@ -46,9 +45,9 @@ def main(argv: list[str] | None = None) -> None:
 
     cfg = load_config(resolve(args.config))
     revision = load_config(resolve(cfg["data_config"]))["dataset"]["revision"]
-    load_all = functools.cache(lambda: load_all_labeled(revision, cache_dir=args.hf_cache_dir))
+    load_rows = labeled_loader(revision, cache_dir=args.hf_cache_dir)
     examples = get_split_examples(
-        args.split, load_all, args.splits_file, allow_test=args.allow_test
+        args.split, load_rows, args.splits_file, allow_test=args.allow_test
     )
 
     from biomedqa.llm.factory import make_cached_client

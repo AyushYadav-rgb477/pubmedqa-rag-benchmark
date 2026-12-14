@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 
 from biomedqa.config import load_config, resolve
-from biomedqa.data.pubmedqa import load_all_labeled
+from biomedqa.data.pubmedqa import labeled_loader
 from biomedqa.data.splits import build_splits_from_config, verify_or_write
 
 
@@ -24,9 +24,7 @@ def main(argv: list[str] | None = None) -> None:
 
     cfg = load_config(resolve(args.config))
     revision = cfg["dataset"]["revision"]
-    splits, meta = build_splits_from_config(
-        cfg, lambda: load_all_labeled(revision, cache_dir=args.cache_dir)
-    )
+    splits, meta = build_splits_from_config(cfg, labeled_loader(revision, cache_dir=args.cache_dir))
     status = verify_or_write(cfg["splits"]["file"], splits, meta)
     print(f"splits {status}: {cfg['splits']['file']}")
     print(f"train={len(splits.train)} dev={len(splits.dev)} test={len(splits.test)}")

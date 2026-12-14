@@ -3,15 +3,16 @@
 import json
 
 from biomedqa.config import REPO_ROOT
-from biomedqa.data.splits import load_split_ids
 from biomedqa.fileio import read_json
 from biomedqa.hashing import sha256_file
 from biomedqa.io import read_predictions
 from biomedqa.scoring.paired import compare_runs
+from biomedqa.scoring.report import reference_gold
 
 
 def main() -> None:
     root = REPO_ROOT / "results" / "llm"
+    gold = reference_gold("dev")
     runs = []
     configs = []
     for system in ("closed_book", "oracle"):
@@ -24,11 +25,13 @@ def main() -> None:
         predictions = read_predictions(path)
         if any(p.system != system or p.config_hash != run["config_hash"] for p in predictions):
             raise ValueError(f"{system} prediction metadata mismatch")
+        if {p.id: p.gold for p in predictions} != gold:
+            raise ValueError(f"{system} gold labels differ from the pinned dev source")
         runs.append(predictions)
         configs.append((run["config"], run["prompt_template_sha256"], run["effective_generation"]))
     if configs[0] != configs[1]:
         raise ValueError("model, prompt or decoding settings differ")
-    report = compare_runs(runs[0], runs[1], load_split_ids("dev"))
+    report = compare_runs(runs[0], runs[1], list(gold))
     print(json.dumps(report, indent=2))
 
 

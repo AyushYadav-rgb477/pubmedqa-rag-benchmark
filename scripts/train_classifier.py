@@ -2,18 +2,19 @@
 
 Usage:
     python scripts/train_classifier.py --config configs/classifier.yaml \
-        --out results/classifier --checkpoint-dir /content/drive/MyDrive/biomedqa/ckpt/classifier
+        --out results/classifier-verified --checkpoint-dir /content/drive/MyDrive/ckpt/verified
 
 For each seed writes <out>/seed<k>/{dev_predictions.jsonl, dev_metrics.json, run.json}; finally
-<out>/summary.json with mean and std over seeds. Seeds whose dev_metrics.json already exists are
-skipped, so the script can be re-run after a Colab disconnect. Only train and dev are touched.
+<out>/summary.json with mean and std over seeds. Only seeds with verified manifests
+are skipped after a Colab disconnect. Only train and dev are touched.
 """
 
 from __future__ import annotations
 
 import argparse
-import functools
+from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from biomedqa.env import configure_safe_env
 
@@ -24,19 +25,20 @@ from biomedqa.classifier.core import (  # noqa: E402
     run_config_hash,
     summarize_seeds,
 )
+from biomedqa.classifier.resume import manifest, resume_seed, seed_identity  # noqa: E402
 from biomedqa.config import load_config, resolve  # noqa: E402
-from biomedqa.data.pubmedqa import load_all_labeled  # noqa: E402
+from biomedqa.data.pubmedqa import labeled_loader  # noqa: E402
 from biomedqa.data.splits import DEFAULT_SPLITS_FILE, get_split_examples  # noqa: E402
-from biomedqa.fileio import read_json, write_json  # noqa: E402
+from biomedqa.fileio import write_json  # noqa: E402
 from biomedqa.hashing import config_hash, sha256_file  # noqa: E402
 from biomedqa.io import write_predictions  # noqa: E402
-from biomedqa.scoring.report import score_split  # noqa: E402
+from biomedqa.scoring.report import gold_labels, score_split  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", default="configs/classifier.yaml")
-    ap.add_argument("--out", default="results/classifier")
+    ap.add_argument("--out", default="results/classifier-verified")
     ap.add_argument("--checkpoint-dir", default=None, help="where best weights go (not git)")
     ap.add_argument("--seeds", type=int, nargs="*", default=None, help="default: from config")
     ap.add_argument("--splits-file", default=DEFAULT_SPLITS_FILE)
@@ -46,26 +48,39 @@ def main(argv: list[str] | None = None) -> None:
     cfg = load_config(resolve(args.config))
     data_cfg = load_config(resolve(cfg["data_config"]))
     revision = data_cfg["dataset"]["revision"]
-    load_all = functools.cache(lambda: load_all_labeled(revision, cache_dir=args.cache_dir))
-    train = get_split_examples("train", load_all, args.splits_file)
-    dev = get_split_examples("dev", load_all, args.splits_file)
+    load_rows = labeled_loader(revision, cache_dir=args.cache_dir)
+    train = get_split_examples("train", load_rows, args.splits_file)
+    dev = get_split_examples("dev", load_rows, args.splits_file)
     print(f"train={len(train)} dev={len(dev)}", flush=True)
 
     from biomedqa.classifier.train import train_one_seed  # heavy imports
     from biomedqa.env import collect_versions
 
     out = Path(args.out)
+    if args.checkpoint_dir and Path(args.checkpoint_dir).resolve() == out.resolve():
+        ap.error("checkpoint and output directories must differ")
     seeds = args.seeds if args.seeds else list(cfg["seeds"])
     per_seed: dict[int, dict] = {}
     for seed in seeds:
         sdir = out / f"seed{seed}"
-        metrics_path = sdir / "dev_metrics.json"
-        if metrics_path.exists():
-            print(f"seed {seed}: results exist, skipping", flush=True)
-        else:
-            ckpt = Path(args.checkpoint_dir) / f"seed{seed}" if args.checkpoint_dir else None
-            res = train_one_seed(cfg, train, dev, seed, checkpoint_dir=ckpt)
-            h = run_config_hash(cfg, seed)
+        ckpt = Path(args.checkpoint_dir) / f"seed{seed}" if args.checkpoint_dir else None
+        h = run_config_hash(cfg, seed)
+        identity = seed_identity(seed, h, revision, train, dev)
+        cached = resume_seed(sdir, ckpt, identity, dev)
+        if cached is not None:
+            print(f"seed {seed}: verified existing results, skipping", flush=True)
+            per_seed[seed] = cached
+            continue
+
+        out.mkdir(parents=True, exist_ok=True)
+        with ExitStack() as stack:
+            stage = Path(stack.enter_context(TemporaryDirectory(dir=out)))
+            seed_dir = stage / "results"
+            pending = None
+            if ckpt is not None:
+                ckpt.parent.mkdir(parents=True, exist_ok=True)
+                pending = Path(stack.enter_context(TemporaryDirectory(dir=ckpt.parent))) / "weights"
+            res = train_one_seed(cfg, train, dev, seed, checkpoint_dir=pending)
             preds = probs_to_predictions(
                 dev,
                 res["dev_probs"],
@@ -73,20 +88,18 @@ def main(argv: list[str] | None = None) -> None:
                 cfg_hash=h,
                 extra={"seed": seed, "epoch": res["best_epoch"]},
             )
-            pred_path = sdir / "dev_predictions.jsonl"
+            pred_path = seed_dir / "dev_predictions.jsonl"
+            report = score_split(preds, "dev", args.splits_file, gold=gold_labels(dev))
             write_predictions(pred_path, preds)
-            report = score_split(preds, "dev", args.splits_file)
             report["predictions_file"] = pred_path.name
             report["predictions_sha256"] = sha256_file(pred_path)
             report["best_epoch"] = res["best_epoch"]
             write_json(
-                sdir / "run.json",
+                seed_dir / "run.json",
                 {
                     "system": cfg["system"],
-                    "seed": seed,
+                    **identity,
                     "config": cfg,
-                    "config_hash": h,
-                    "dataset_revision": revision,
                     "best_epoch": res["best_epoch"],
                     "history": res["history"],
                     "train_seconds": res["train_seconds"],
@@ -95,8 +108,17 @@ def main(argv: list[str] | None = None) -> None:
                     "versions": collect_versions(),
                 },
             )
-            write_json(metrics_path, report)  # written last: marks the seed as complete
-        per_seed[seed] = read_json(metrics_path)
+            write_json(seed_dir / "dev_metrics.json", report)
+            write_json(seed_dir / "complete.json", manifest(seed_dir, pending))
+            if pending is not None and ckpt is not None:
+                pending.rename(ckpt)
+            try:
+                seed_dir.rename(sdir)
+            except OSError:
+                if pending is not None and ckpt is not None:
+                    ckpt.rename(pending)
+                raise
+            per_seed[seed] = report
 
     summary = summarize_seeds(per_seed)
     summary.update(

@@ -9,11 +9,10 @@ Writes results/baselines/majority/<split>_{predictions.jsonl,metrics.json,run.js
 from __future__ import annotations
 
 import argparse
-import functools
 from pathlib import Path
 
 from biomedqa.config import load_config, resolve
-from biomedqa.data.pubmedqa import load_all_labeled
+from biomedqa.data.pubmedqa import labeled_loader
 from biomedqa.data.splits import DEFAULT_SPLITS_FILE, get_split_examples
 from biomedqa.guard import check_split_access
 from biomedqa.hashing import config_hash
@@ -33,10 +32,10 @@ def main(argv: list[str] | None = None) -> None:
     check_split_access(args.split, args.allow_test)
 
     revision = load_config(resolve(args.data_config))["dataset"]["revision"]
-    load_all = functools.cache(lambda: load_all_labeled(revision, cache_dir=args.cache_dir))
-    train = get_split_examples("train", load_all, args.splits_file)
+    load_rows = labeled_loader(revision, cache_dir=args.cache_dir)
+    train = get_split_examples("train", load_rows, args.splits_file)
     examples = get_split_examples(
-        args.split, load_all, args.splits_file, allow_test=args.allow_test
+        args.split, load_rows, args.splits_file, allow_test=args.allow_test
     )
     label = majority.majority_label(train)
     h = config_hash({"system": majority.SYSTEM, "label_from": "train", "revision": revision})
@@ -53,6 +52,7 @@ def main(argv: list[str] | None = None) -> None:
             "dataset_revision": revision,
             "label_source": "most frequent label in train",
         },
+        gold={e.pmid: e.label for e in examples},
         splits_file=args.splits_file,
         allow_test=args.allow_test,
     )

@@ -79,3 +79,12 @@ def test_collect_versions_records_python_and_packages() -> None:
     assert v["python"]
     assert "numpy" in v["packages"]
     assert "definitely-not-installed-pkg" not in v["packages"]
+
+
+def test_dataset_projection_with_real_arrow_backend(row_factory):
+    from biomedqa.data.pubmedqa import select_examples
+
+    datasets = pytest.importorskip("datasets")
+    rows = [row_factory(11), row_factory(12, "invalid"), row_factory(13)]
+    dataset = datasets.Dataset.from_list(rows)
+    assert set(select_examples(dataset, ["11", "13"])) == {"11", "13"}

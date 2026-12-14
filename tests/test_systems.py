@@ -157,7 +157,33 @@ def test_majority_predictions_score(world, tmp_path: Path) -> None:
 
     dev = _dev(world)
     preds = majority.predict(dev, "yes", "h")
-    rep = save_run(preds, "dev", tmp_path, {"system": "majority"}, splits_file=world["path"])
+    rep = save_run(
+        preds,
+        "dev",
+        tmp_path,
+        {"system": "majority"},
+        gold={e.pmid: e.label for e in dev},
+        splits_file=world["path"],
+    )
     n_yes = sum(e.label == "yes" for e in dev)
     assert rep["accuracy"] == pytest.approx(n_yes / len(dev))
     assert rep["per_class"]["no"]["f1"] == 0.0
+
+
+def test_invalid_rerun_preserves_existing_predictions(world, tmp_path):
+    from biomedqa.systems.runner import save_run
+
+    dev = _dev(world)
+    preds = majority.predict(dev, "yes", "h")
+    path = tmp_path / "dev_predictions.jsonl"
+    path.write_bytes(b"previous")
+    with pytest.raises(ValueError, match="missing"):
+        save_run(
+            preds[:-1],
+            "dev",
+            tmp_path,
+            {},
+            gold={e.pmid: e.label for e in dev},
+            splits_file=world["path"],
+        )
+    assert path.read_bytes() == b"previous"

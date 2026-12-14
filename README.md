@@ -76,7 +76,22 @@ GPU steps run on Google Colab (T4) with the notebooks in `notebooks/`:
 
 The majority baseline runs on CPU: `python scripts/run_majority.py --split dev`.
 
-Score any prediction file: `python scripts/score.py <predictions.jsonl> --split dev`.
+### Run integrity
+
+Install the dataset extra with `pip install -e ".[corpus]"` for standalone scoring.
+Run `python scripts/score.py <predictions.jsonl> --split dev` to check PMIDs and gold
+labels against the pinned source. The first run needs a dataset download unless cached.
+The source may cache the full archive. Application code selects rows by PMID before
+converting examples or reading labels. The test lock still applies.
+
+New classifier runs default to `results/classifier-verified/`. Use the same output
+and checkpoint directories to resume. Each seed needs a valid `complete.json` with
+matching artifact hashes, inputs and checkpoint settings. If a run is incomplete,
+restore the original files or provide fresh directories. Historical results under
+`results/classifier/` remain available for reporting.
+
+Use one writer per output directory. Predictions and metadata are staged before
+publication. Only consume a completed run with matching prediction and metrics hashes.
 Rebuild the table: `python scripts/update_readme_results.py`.
 
 ## Project docs

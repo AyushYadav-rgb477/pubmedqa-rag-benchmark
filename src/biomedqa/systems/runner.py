@@ -14,14 +14,14 @@ from typing import Any
 from biomedqa.data.pubmedqa import Example
 from biomedqa.data.splits import DEFAULT_SPLITS_FILE
 from biomedqa.env import collect_versions
-from biomedqa.fileio import write_json
+from biomedqa.fileio import staged_outputs, write_json
 from biomedqa.guard import check_split_access
 from biomedqa.hashing import config_hash, sha256_file
 from biomedqa.io import write_predictions
 from biomedqa.llm.client import LLMClient
 from biomedqa.prompts import v1
 from biomedqa.schema import Prediction
-from biomedqa.scoring.report import score_split
+from biomedqa.scoring.report import gold_labels, score_split
 from biomedqa.systems.llm import EVIDENCE, EvidenceFn, llm_stats, run_system
 
 
@@ -39,18 +39,22 @@ def save_run(
     *,
     splits_file: str | Path = DEFAULT_SPLITS_FILE,
     allow_test: bool = False,
+    gold: Mapping[str, str],
     extra_metrics: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     out = Path(out_dir)
     pred_path = out / f"{split}_predictions.jsonl"
-    write_predictions(pred_path, preds)
-    report = score_split(preds, split, splits_file, allow_test=allow_test)
-    report["predictions_file"] = pred_path.name
-    report["predictions_sha256"] = sha256_file(pred_path)
-    if extra_metrics:
-        report.update(extra_metrics)
-    write_json(out / f"{split}_run.json", {**run_info, "versions": collect_versions()})
-    write_json(out / f"{split}_metrics.json", report)  # last: marks the run as complete
+    report = score_split(preds, split, splits_file, allow_test=allow_test, gold=gold)
+    run_path = out / f"{split}_run.json"
+    metrics_path = out / f"{split}_metrics.json"
+    with staged_outputs(pred_path, run_path, metrics_path) as stage:
+        write_predictions(stage / pred_path.name, preds)
+        report["predictions_file"] = pred_path.name
+        report["predictions_sha256"] = sha256_file(stage / pred_path.name)
+        if extra_metrics:
+            report.update(extra_metrics)
+        write_json(stage / run_path.name, {**run_info, "versions": collect_versions()})
+        write_json(stage / metrics_path.name, report)
     return report
 
 
@@ -101,5 +105,6 @@ def run_llm_split(
         run_info,
         splits_file=splits_file,
         allow_test=allow_test,
+        gold=gold_labels(examples),
         extra_metrics={"llm": llm_stats(preds)},
     )
