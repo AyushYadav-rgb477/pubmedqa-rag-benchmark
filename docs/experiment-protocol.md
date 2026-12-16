@@ -186,3 +186,33 @@ macro-F1, accuracy, per-class recall, predicted label counts, invalid outputs, f
 citations and paired fixes and regressions. Report all conditions even if scores fall.
 Fewer "maybe" predictions alone do not demonstrate improvement. This experiment does
 not measure retrieval or claim support. Any further wording change gets a new version.
+
+### 2026-12-16 — V3 zero-shot and balanced six-shot on dev
+
+V2 closed-book predicted the same label throughout dev. This exploratory follow-up
+tests question-focused wording and a separate intervention with six labeled questions.
+Freeze the V1 system message, document format, JSON instructions, parser, Qwen revision,
+4-bit configuration and greedy decoding from section 4. Replace the V1 task with
+
+```text
+Answer the exact question, including any negation, for the population and outcome asked about.
+Choose "yes" for an affirmative answer and "no" for a negative answer.
+Choose "maybe" when the evidence itself leaves the question open.
+Use supplied documents when present. Otherwise make your best judgment from biomedical knowledge. Keep personal uncertainty in the rationale. Only describe study findings or cite documents you were given.
+```
+
+Run both variants with question only and with the gold abstract context on the same
+100 dev PMIDs. In six-shot only, insert six training question and label pairs between
+the task and the target. No demonstration abstracts, conclusions, rationales or citations.
+Use the same examples in both conditions. Normalize whitespace and case for duplicate
+checks, exclude matches to any dev question or PMID, and rank training PMIDs by ascending
+SHA-256 of UTF-8 `42:<PMID>`. Take the first unused question per slot in the fixed order
+yes, no, maybe, no, maybe, yes. Record the ordered PMIDs, labels and content hash.
+Check rendered chat lengths including 512 reserved output tokens against the model
+context limit. Abort on overflow without truncating or dropping examples.
+
+Compare six-shot minus zero-shot within each evidence condition using paired PMIDs.
+Report macro-F1 first, accuracy, per-label recall and prediction counts, invalid answers,
+fabricated citations, fixes and regressions. Report declines as well as gains. These
+comparisons measure prompt sensitivity on a previously examined split. Keep V1 as
+the primary retrieval reference and leave the official test split locked.
