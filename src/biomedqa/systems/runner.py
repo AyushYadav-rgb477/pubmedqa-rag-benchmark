@@ -12,14 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from biomedqa.data.pubmedqa import Example
-from biomedqa.data.splits import DEFAULT_SPLITS_FILE
+from biomedqa.data.splits import DEFAULT_SPLITS_FILE, load_split_ids
 from biomedqa.env import collect_versions
 from biomedqa.fileio import read_json, staged_outputs, write_json
 from biomedqa.guard import check_split_access
-from biomedqa.hashing import config_hash, sha256_file
+from biomedqa.hashing import config_hash, sha256_bytes, sha256_file
 from biomedqa.io import write_predictions
 from biomedqa.llm.client import LLMClient
-from biomedqa.prompts import get_prompt
+from biomedqa.prompts import get_prompt, v3
 from biomedqa.schema import Prediction
 from biomedqa.scoring.report import gold_labels, score_split
 from biomedqa.systems.llm import EVIDENCE, EvidenceFn, llm_stats, run_system
@@ -71,14 +71,38 @@ def run_llm_split(
     allow_test: bool = False,
     evidence: EvidenceFn | None = None,
     log_every: int = 10,
+    demos: Sequence[v3.Demo] = (),
 ) -> dict[str, Any]:
     check_split_access(split, allow_test)
     prompt = get_prompt(llm_cfg["prompt_version"], split)
+    if demos:
+        train_ids = set(load_split_ids("train", splits_file))
+        ids = [d.pmid for d in demos]
+        questions = {v3.normalized(d.question) for d in demos}
+        if (
+            prompt is not v3
+            or len(set(ids)) != 6
+            or not set(ids) <= train_ids
+            or len(questions) != 6
+            or "" in questions
+            or any(e.pmid in ids or v3.normalized(e.question) in questions for e in examples)
+        ):
+            raise ValueError("invalid or overlapping training demonstrations")
+        llm_cfg = {
+            **llm_cfg,
+            "demonstrations": {
+                "pmids": ids,
+                "labels": list(v3.ORDER),
+                "sha256": sha256_bytes(v3.demo_block(demos).encode()),
+            },
+        }
     prior = Path(out_dir) / f"{split}_run.json"
     if prior.exists() and read_json(prior).get("prompt_version") != prompt.PROMPT_VERSION:
         raise ValueError("output directory contains a different prompt version")
     evidence_fn = evidence or EVIDENCE[system]
     h = llm_run_hash(llm_cfg, system)
+    if prompt is v3 and prior.exists() and read_json(prior).get("config_hash") != h:
+        raise ValueError("V3 output directory belongs to a different configuration")
     start = time.time()
 
     def progress(i: int, n: int) -> None:
@@ -94,6 +118,7 @@ def run_llm_split(
         cfg_hash=h,
         progress=progress,
         prompt_version=prompt.PROMPT_VERSION,
+        demos=demos,
     )
     inner: LLMClient = getattr(client, "inner", client)
     run_info = {

@@ -12,7 +12,7 @@ from typing import Any
 from biomedqa.data.pubmedqa import Example
 from biomedqa.llm.client import LLMClient
 from biomedqa.parsing import parse_response
-from biomedqa.prompts import get_prompt
+from biomedqa.prompts import get_prompt, v3
 from biomedqa.schema import Prediction
 
 Evidence = tuple[list[str], list[str]]
@@ -39,12 +39,20 @@ def answer_one(
     system: str,
     cfg_hash: str,
     prompt_version: str = "v1",
+    demos: Sequence[v3.Demo] = (),
 ) -> Prediction:
     prompt = get_prompt(prompt_version)
     if getattr(client, "prompt_version", prompt_version) != prompt_version:
         raise ValueError("cache and prompt versions differ")
     ids, docs = evidence(example)
-    gen = client.generate(prompt.build_messages(example.question, docs))
+    if demos and prompt is not v3:
+        raise ValueError("demonstrations require v3")
+    messages = (
+        v3.build_messages(example.question, docs, demos)
+        if demos
+        else prompt.build_messages(example.question, docs)
+    )
+    gen = client.generate(messages)
     parsed = parse_response(gen.text, n_documents=len(docs))
     return Prediction(
         id=example.pmid,
@@ -75,6 +83,7 @@ def run_system(
     system: str,
     cfg_hash: str,
     prompt_version: str = "v1",
+    demos: Sequence[v3.Demo] = (),
     progress: Callable[[int, int], None] | None = None,
 ) -> list[Prediction]:
     preds = []
@@ -87,6 +96,7 @@ def run_system(
                 system=system,
                 cfg_hash=cfg_hash,
                 prompt_version=prompt_version,
+                demos=demos,
             )
         )
         if progress:
