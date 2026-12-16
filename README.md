@@ -73,8 +73,26 @@ GPU steps run on Google Colab (T4) with the notebooks in `notebooks/`:
 |---|---|---|
 | 1 | [`01_classifier_colab.ipynb`](notebooks/01_classifier_colab.ipynb) | `results/classifier/` |
 | 2 | [`02_llm_colab.ipynb`](notebooks/02_llm_colab.ipynb) | `results/llm/` |
+| 2.5 | [V3 zero-shot and balanced six-shot](notebooks/03_v3_dev_colab.ipynb) | `results/llm/v3/` |
 
 The majority baseline runs on CPU: `python scripts/run_majority.py --split dev`.
+
+### V3 zero-shot vs balanced six-shot
+
+Open the [combined notebook](notebooks/03_v3_dev_colab.ipynb) on a T4 and run Steps 1–6.
+It loads Qwen once for four dev runs. Each condition uses the same 100 questions.
+Zero-shot and six-shot share the same instructions. Six-shot adds two training questions
+per label and excludes dev PMIDs and normalized question matches. See the
+[registered selection procedure](docs/experiment-protocol.md#amendments).
+
+The runner checks context lengths before generation. Rerun after a disconnect to reuse
+matching cached responses. To download a completed run, execute Steps 1, 5 and 6.
+Extract `llm_v3_results.zip` under `results/llm/`. Each condition has a metrics file,
+predictions and run metadata. The shared `comparison.json` records hashes and paired
+six-shot minus zero-shot changes for each evidence condition. Keep the cache private.
+
+On a compatible GPU with the LLM and corpus extras installed, run
+`python scripts/run_v3_dev.py`. This command accepts no test split.
 
 ### Exploratory prompt v2
 
