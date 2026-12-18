@@ -7,7 +7,10 @@
 - License: MIT, as stated in the dataset card on Hugging Face. The dataset is never redistributed
   in this repository; only question IDs (PubMed PMIDs) are committed.
 - Configs: `pqa_labeled` (1000 expert-labelled questions) for evaluation and training;
-  `pqa_artificial` and `pqa_unlabeled` will be used only as a retrieval corpus (Phase 3).
+  Phase 3 indexes the train/dev contexts and a deterministic sample of
+  `pqa_unlabeled` contexts. It excludes `pqa_artificial`, the locked test
+  PMIDs and duplicate normalized contexts. The [protocol](experiment-protocol.md#5-retrieval-and-rag)
+  documents selection and hashing.
 
 ## What one example contains
 

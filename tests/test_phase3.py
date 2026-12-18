@@ -1,9 +1,14 @@
+import hashlib
+import json
+from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
 import pytest
 
 from biomedqa import phase3
+from biomedqa.config import resolve
 from biomedqa.data.pubmedqa import example_from_row
 from biomedqa.data.splits import Splits, write_splits
 from biomedqa.fileio import read_json
@@ -82,9 +87,9 @@ def test_controls_calibration_and_order():
 
 def test_dev_pipeline(tmp_path, row_factory, monkeypatch):
     pytest.importorskip("faiss")
-    dev = [example_from_row(row_factory(p, "yes")) for p in (2, 3)]
+    dev = [example_from_row(row_factory(p, ORDERS[0][p % 3])) for p in range(100, 200)]
     path = tmp_path / "split.json"
-    write_splits(path, Splits(("1",), ("2", "3"), ("999",)), {})
+    write_splits(path, Splits(("1",), tuple(e.pmid for e in dev), ("999",)), {})
     client = FakeClient()
     client.model = SimpleNamespace(config=SimpleNamespace(max_position_embeddings=4096))
     calls = []
@@ -123,7 +128,7 @@ def test_dev_pipeline(tmp_path, row_factory, monkeypatch):
         assert preds["calibrated"][0].extra["probabilities"] == pytest.approx(
             dict.fromkeys(ORDERS[0], 1 / 3)
         )
-    assert len(calls) == 32
+    assert len(calls) == 718
     with pytest.raises(ValueError, match="dev IDs"):
         run_controls(client, dev[:1], cache, out, "rev", path)
     with pytest.raises(ValueError, match="configuration"):
@@ -133,6 +138,37 @@ def test_dev_pipeline(tmp_path, row_factory, monkeypatch):
     assert summary["retrieval"]["dense"]["recall@1"] == 1
     assert len(summary["files"]) == 27
     assert read_json(out / "comparison.json") == summary
+    check_export(out, tmp_path)
     (out / "rankings.json").write_text("broken")
     with pytest.raises(ValueError, match="changed retrieval"):
         phase3.summarize(out, gold_labels(dev), baseline)
+
+
+def check_export(out, tmp_path):
+    cells = read_json(resolve("notebooks/05_phase3_dev_colab.ipynb"))["cells"]
+    code = ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
+    assert len(code) == 9
+    for src in code:
+        compile(src, "colab", "exec")
+    downloads = []
+    env = dict(
+        OUT=out,
+        hashlib=hashlib,
+        json=json,
+        ZipFile=ZipFile,
+        ZIP_DEFLATED=ZIP_DEFLATED,
+        Path=lambda name: tmp_path / Path(name).name,
+        files=SimpleNamespace(download=downloads.append),
+    )
+    exec(code[-2], env)
+    exec(code[-1], env)
+    with ZipFile(downloads[0]) as archive:
+        assert len(archive.namelist()) == 28
+        assert all(name.endswith((".json", ".jsonl")) for name in archive.namelist())
+    target = out / "smol/neutral/dev_predictions.jsonl"
+    original = target.read_bytes()
+    target.write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="Changed artifact"):
+        exec(code[-1], env)
+    target.write_bytes(original)
+    assert len(downloads) == 1

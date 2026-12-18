@@ -16,6 +16,32 @@ fine-tuned PubMedBERT classifier?
 
 LLM: `Qwen/Qwen2.5-7B-Instruct` in 4-bit on a free Colab T4.
 
+## Phase 3 retrieval and closed-book controls
+
+[Open the Phase 3 notebook in Colab](https://colab.research.google.com/github/AyushYadav-rgb477/pubmedqa-rag-benchmark/blob/main/notebooks/05_phase3_dev_colab.ipynb).
+Select a T4 GPU and run Steps 1–9. The notebook compares BM25, MedCPT with
+FAISS and reciprocal rank fusion on a sampled PubMedQA corpus. It separately
+scores four question-only decision rules on Qwen2.5 and SmolLM2. The
+[registered protocol](docs/experiment-protocol.md#5-retrieval-and-rag)
+describes the controls, corpus exclusions and ranking metrics.
+
+Drive stores reports under `MyDrive/biomedqa/results/phase3` and cached
+scores and vectors under `MyDrive/biomedqa/cache/phase3`. For a completed run
+use Steps 1, 8 and 9 to verify and export on CPU. For local GPU execution
+install `.[llm,corpus,retrieval,dev]`, then run the stages in order.
+
+```bash
+python scripts/run_phase3_dev.py retrieve
+python scripts/run_phase3_dev.py qwen
+python scripts/run_phase3_dev.py smol
+python scripts/run_phase3_dev.py compare
+```
+
+Inspect `retrieval.json` for source recovery, `rankings.json` for ranked PMIDs
+and scores, and `comparison.json` for paired control results against V1.
+Generation with retrieved evidence and claim support evaluation remain separate
+downstream experiments.
+
 ## V4 closed-book diagnostics
 
 [Open the V4 notebook in Colab](https://colab.research.google.com/github/AyushYadav-rgb477/pubmedqa-rag-benchmark/blob/main/notebooks/04_v4_dev_colab.ipynb)
