@@ -16,6 +16,20 @@ fine-tuned PubMedBERT classifier?
 
 LLM: `Qwen/Qwen2.5-7B-Instruct` in 4-bit on a free Colab T4.
 
+## V4 closed-book diagnostics
+
+[Open the V4 notebook in Colab](https://colab.research.google.com/github/AyushYadav-rgb477/pubmedqa-rag-benchmark/blob/main/notebooks/04_v4_dev_colab.ipynb)
+and run Steps 1–6 on a T4. A generates one label, B scores candidate labels,
+C answers before explaining and D repeats A with three balanced demonstration sets.
+Each condition uses the same 100 dev questions. See the
+[protocol](docs/experiment-protocol.md#v4-closed-book-diagnostics-on-dev).
+
+Drive stores outputs under `MyDrive/biomedqa/results/llm/v4` and resumable
+responses under `MyDrive/biomedqa/llm_cache/v4`. Run Steps 1, 5 and 6 to
+verify and export a completed session on CPU. The ZIP contains six sets of
+predictions, metrics and run metadata, plus the paired comparison.
+For a local GPU with the LLM and corpus extras, run `python scripts/run_v4_dev.py`.
+
 ## Results
 
 Generated from the files in `results/` by `scripts/update_readme_results.py`; a test fails if

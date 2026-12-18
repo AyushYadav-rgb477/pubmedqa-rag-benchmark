@@ -1,6 +1,10 @@
+import hashlib
+import json
 import math
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
@@ -92,6 +96,38 @@ def test_preflight(batch):
     with pytest.raises(ValueError, match="context budget"):
         run_experiment(*batch)
     assert not client.calls
+
+
+def test_notebook_export_and_tamper_detection(batch, row_factory, tmp_path):
+    client, train, _, cfg, out, cache, path = batch
+    dev = [example_from_row(row_factory(i, LABELS[i % 3])) for i in range(100, 200)]
+    write_splits(
+        path, Splits(tuple(e.pmid for e in train), tuple(e.pmid for e in dev), ("200",)), {}
+    )
+    run_experiment(client, train, dev, cfg, out, cache, path)
+    cells = read_json(resolve("notebooks/04_v4_dev_colab.ipynb"))["cells"]
+    code = ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
+    for source in code:
+        compile(source, "colab", "exec")
+    downloads = []
+    env = dict(
+        OUT=out,
+        hashlib=hashlib,
+        json=json,
+        ZipFile=ZipFile,
+        ZIP_DEFLATED=ZIP_DEFLATED,
+        Path=lambda name: tmp_path / Path(name).name,
+        files=SimpleNamespace(download=downloads.append),
+    )
+    exec(code[-2], env)
+    exec(code[-1], env)
+    with ZipFile(downloads[0]) as archive:
+        assert len(archive.namelist()) == 19
+        assert "v4/comparison.json" in archive.namelist()
+    (out / "B/dev_predictions.jsonl").write_text("corrupt")
+    with pytest.raises(ValueError, match="Checksum"):
+        exec(code[-1], env)
+    assert len(downloads) == 1
 
 
 def test_formats_and_numeric_stability():
