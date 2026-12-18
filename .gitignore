@@ -24,6 +24,8 @@ htmlcov/
 # Data, corpora, caches (never committed)
 /data/
 /cache/
+/results/llm/v4/
+/llm_v4_results.zip
 *.parquet
 *.arrow
 

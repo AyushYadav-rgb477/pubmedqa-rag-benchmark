@@ -216,3 +216,32 @@ Report macro-F1 first, accuracy, per-label recall and prediction counts, invalid
 fabricated citations, fixes and regressions. Report declines as well as gains. These
 comparisons measure prompt sensitivity on a previously examined split. Keep V1 as
 the primary retrieval reference and leave the official test split locked.
+
+## V4 closed-book diagnostics on dev
+
+Use the 100 registered development questions and the pinned Qwen model from
+`configs/llm.yaml`. Reuse the V1 system message and V3 task paragraph. Supply no
+abstract, conclusion or target label. Use greedy generation with a 128-token
+budget and reject overflow before inference. The four experiments produce six
+prediction files per session.
+
+| Experiment | Decision rule |
+|---|---|
+| A | Request one label and match the entire stripped, lowercased response. |
+| B | Use A's exact prompt and score each lowercase candidate as a continuation. |
+| C | Request a label on line one and a one-sentence explanation on line two. Score only line one, even if the explanation is missing. |
+| D | Repeat A with three separate balanced sets of six training question-label pairs. |
+
+For B, sum token log probabilities with the causal shift, excluding the prefix
+and EOS, without length normalization. Break exact ties in yes, no, maybe order.
+Save raw log scores and their three-way softmax. These relative weights do not
+measure calibrated confidence. Score malformed generated labels as incorrect.
+
+For D, use V3's fixed label order and SHA-256 ordering. After each set remove
+all training rows matching its normalized questions before selecting the next.
+Report all three results, their mean and population standard deviation.
+Compare each run with A by PMID, reporting macro-F1, accuracy, per-label
+recall, prediction counts, invalid outputs, fixes and regressions. The three
+sets reuse the same questions. Do not pool them as independent observations.
+This exploratory analysis cannot establish factual support or retrieval gains.
+V1 remains the primary reference. The official test split stays locked.
