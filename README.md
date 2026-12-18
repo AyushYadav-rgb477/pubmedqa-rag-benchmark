@@ -16,6 +16,21 @@ fine-tuned PubMedBERT classifier?
 
 LLM: `Qwen/Qwen2.5-7B-Instruct` in 4-bit on a free Colab T4.
 
+## Phase 3 RAG reader
+
+[Open the RAG notebook in Colab](https://colab.research.google.com/github/AyushYadav-rgb477/pubmedqa-rag-benchmark/blob/main/notebooks/06_rag_dev_colab.ipynb).
+Run Steps 1–6 on a T4 after completing the retrieval notebook below. Mount
+the same Drive or upload `phase3_dev.zip` to the Files sidebar before Step 3.
+The five dev runs reuse frozen rankings and V1 baselines. Match BM25, dense
+and hybrid at depth 3 and compare hybrid depths 1, 3 and 5. Inspect
+`packing.json` for missing evidence and `comparison.json` for paired results.
+Drive stores results under `MyDrive/biomedqa/results/rag_dev`. Export a
+completed run using Steps 1, 5 and 6 on CPU.
+
+Keep the private review folder out of version control. Optional Step 7 scores
+completed human annotations following the [claim review protocol](docs/experiment-protocol.md#phase-3-reader-and-claim-review-on-dev).
+Question accuracy and citation validity alone do not measure factual support.
+
 ## Phase 3 retrieval and closed-book controls
 
 [Open the Phase 3 notebook in Colab](https://colab.research.google.com/github/AyushYadav-rgb477/pubmedqa-rag-benchmark/blob/main/notebooks/05_phase3_dev_colab.ipynb).
