@@ -151,7 +151,52 @@ interpreting the other numbers. No GPU.
 
 ## 5. Retrieval and RAG
 
-_To be written in Phase 3 before the ablation runs._
+### Phase 3 retrieval and stronger closed-book controls
+
+Run on the registered development questions only. The immutable dataset and
+model revisions live in `configs/data.yaml`, `configs/phase3.yaml` and
+`configs/llm.yaml`. Preserve V1 as the primary reference.
+
+**Corpus.** Start with the train and dev contexts from pqa_labeled. Add
+10,000 pqa_unlabeled distractors after excluding all benchmark PMIDs.
+Within each source sort by SHA-256 of UTF-8 `42:<PMID>`, keep the first
+nonempty occurrence of each case-folded, whitespace-normalized context
+and reject duplicate source IDs. Index context paragraphs only. Exclude
+titles, questions, decisions and long answers. Record document hashes and
+numeric PMID order. See the [data card](data-card.md) and
+[NLM usage notice](https://www.ncbi.nlm.nih.gov/home/about/policies/).
+Keep text, vectors and weights out of exports. This is a sampled benchmark
+corpus. Revisit the corpus recipe separately before authorized test evaluation.
+
+**Retrieval.** Use only question text. BM25 uses unique case-folded query
+terms, Unicode alphanumeric runs, k1=1.5, b=0.75 and positive log1p IDF.
+Use the [MedCPT query encoder](https://huggingface.co/ncbi/MedCPT-Query-Encoder)
+and [article encoder](https://huggingface.co/ncbi/MedCPT-Article-Encoder)
+with an empty article title. Take CLS vectors at 64 and 512 token limits
+respectively. Search via exact inner product in FAISS. Fuse the top 100
+per method with equal-weight reciprocal rank fusion, offset 60, one-based
+ranks. Resolve score ties by ascending numeric PMID. Report source PMID
+coverage, Recall@1/3/5/10 and MRR@100 over all dev questions, assigning
+zero to absent hits. Source recovery is a proxy for relevance.
+
+**Reader diagnostics.** Run the same four question-only controls on Qwen
+and SmolLM2 in 4-bit NF4. Sum continuation log probabilities as in V4-B,
+then normalize over the candidates. Use a neutral question with literal
+labels, fixed letters (A yes, B no, C maybe), and all six letter mappings
+with equal weight after mapping back to labels. For the fourth control
+divide each order's label weights by its mean weights on `N/A`, `[MASK]`
+and the empty question, renormalize per order, then average. Resolve ties
+in yes, no, maybe order. No gold labels enter the priors. Compare every arm
+to V1 by paired PMID with macro-F1, accuracy, class counts, fixes and
+regressions. Multiple mappings reuse the same questions. These exploratory
+runs do not establish factuality or a benefit from retrieved evidence.
+
+**Downstream handoff.** For a future V1 hybrid reader, freeze candidate
+depths 1, 3 and 5 with a 4096-token total budget including 512 reserved
+output tokens. Pack complete documents in ranked order until the first
+overflow. Log requested and included IDs separately. Select the smallest
+depth tied for highest dev macro-F1. Run generation and claim annotation
+separately from these retrieval and closed-book diagnostics.
 
 ## 6. Test-set evaluation
 

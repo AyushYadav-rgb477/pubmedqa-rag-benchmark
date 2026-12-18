@@ -1,0 +1,22 @@
+distractors: 10000
+depth: 100
+rrf_offset: 60
+batch_size: 16
+article:
+  name: ncbi/MedCPT-Article-Encoder
+  revision: d05a736da4bb84ee4057b7f7999485be6ed85465
+  max_length: 512
+query:
+  name: ncbi/MedCPT-Query-Encoder
+  revision: d83a36cc6b8e3a5c5e9d9d6ba156808c1643dcbc
+  max_length: 64
+alternative:
+  name: HuggingFaceTB/SmolLM2-1.7B-Instruct
+  revision: 31b70e2e869a7173562077fd711b654946d38674
+  torch_dtype: float16
+  device_map: {"": 0}
+  quantization:
+    load_in_4bit: true
+    bnb_4bit_quant_type: nf4
+    bnb_4bit_compute_dtype: float16
+    bnb_4bit_use_double_quant: false

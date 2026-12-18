@@ -16,19 +16,18 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      # Only the light dev extras. GPU / LLM / retrieval stacks are never installed in CI;
-      # tests use fakes and mocks instead.
+      # Exercise the real CPU index. Model downloads and GPU dependencies stay out of CI.
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -e ".[dev,retrieval]"
 
       - name: Ruff lint
         run: ruff check .

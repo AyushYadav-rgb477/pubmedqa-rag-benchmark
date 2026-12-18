@@ -7,8 +7,8 @@ from biomedqa.labels import LABELS
 from biomedqa.llm.client import Generation
 
 
-def candidate_tokens(tokenizer):
-    tokens = {y: tokenizer.encode(y, add_special_tokens=False) for y in LABELS}
+def candidate_tokens(tokenizer, labels=LABELS):
+    tokens = {y: tokenizer.encode(y, add_special_tokens=False) for y in labels}
     if any(not ids or tokenizer.decode(ids) != y for y, ids in tokens.items()):
         raise ValueError("label tokenization must round-trip")
     return tokens
@@ -48,10 +48,10 @@ def sequence_scores(model, prefix, candidates):
 class LikelihoodClient:
     """Adapt label scoring to the existing resumable response cache."""
 
-    def __init__(self, client):
+    def __init__(self, client, labels=LABELS):
         self.client = client
         self.generation = client.generation
-        self.tokens = candidate_tokens(client.tokenizer)
+        self.tokens = candidate_tokens(client.tokenizer, labels)
         self.identity = {**client.identity, "scoring": "sum_logp_v1", "tokens": self.tokens}
 
     def generate(self, messages):
@@ -59,5 +59,6 @@ class LikelihoodClient:
             messages, tokenize=True, add_generation_prompt=True
         )
         scores = sequence_scores(self.client.model, prefix, self.tokens)
-        normalize(scores)
+        if scores.keys() != self.tokens.keys() or not all(map(math.isfinite, scores.values())):
+            raise ValueError("invalid candidate scores")
         return Generation(json.dumps(scores, allow_nan=False), n_prompt_tokens=len(prefix))
