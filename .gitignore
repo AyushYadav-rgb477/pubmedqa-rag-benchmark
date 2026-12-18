@@ -28,6 +28,8 @@ htmlcov/
 /llm_v4_results.zip
 /results/phase3/
 /phase3_dev.zip
+/results/rag_dev/
+/rag_dev.zip
 *.parquet
 *.arrow
 
