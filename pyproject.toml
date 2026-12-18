@@ -43,10 +43,9 @@ llm = [
 corpus = [
     "datasets>=3.0",
 ]
-# BM25 retrieval.
+# Exact dense retrieval. BM25 uses the standard library.
 retrieval = [
-    "bm25s>=0.2",
-    "PyStemmer>=2.2",
+    "faiss-cpu==1.13.2",
 ]
 
 [tool.hatch.build.targets.wheel]

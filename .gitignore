@@ -26,6 +26,8 @@ htmlcov/
 /cache/
 /results/llm/v4/
 /llm_v4_results.zip
+/results/phase3/
+/phase3_dev.zip
 *.parquet
 *.arrow
 
