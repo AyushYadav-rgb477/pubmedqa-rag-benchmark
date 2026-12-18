@@ -1,16 +1,14 @@
-"""Load PubMedQA ``pqa_labeled`` from Hugging Face at a pinned revision.
-
-Do not call :func:`load_all_labeled` from experiment code: it returns every question, including
-the locked test split. Use :func:`biomedqa.data.splits.get_split_examples`, which applies the
-test-set lock.
-"""
+"""Read only selected PubMedQA rows after projecting the PMID column."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from biomedqa.config import resolve
+from biomedqa.guard import check_ids_not_test
 from biomedqa.labels import check_gold
 
 DATASET_NAME = "qiaojin/PubMedQA"
@@ -53,11 +51,36 @@ def examples_by_pmid(rows: Iterable[Mapping[str, Any]]) -> dict[str, Example]:
     return out
 
 
-def load_all_labeled(revision: str, cache_dir: str | None = None) -> dict[str, Example]:
-    """All 1000 labelled questions, keyed by PMID. Includes test: see module docstring."""
-    from datasets import load_dataset  # heavy import kept lazy
+def select_examples(
+    dataset: Any, ids: Iterable[str], *, exclude: bool = False, allow_test: bool = False
+) -> dict[str, Example]:
+    """Inspect only IDs until selection. Exclusion is used for initial split creation."""
+    pmids = [str(i) for i in dataset.select_columns("pubid")["pubid"]]
+    if len(set(pmids)) != len(pmids):
+        raise ValueError("duplicate PMID in source")
+    requested = set(ids)
+    if missing := requested.difference(pmids):
+        raise KeyError(f"{len(missing)} split ids are missing from the dataset")
+    positions = [i for i, pmid in enumerate(pmids) if (pmid in requested) != exclude]
+    official = resolve("splits/official_test_pmids.txt").read_text(encoding="utf-8").splitlines()
+    check_ids_not_test((pmids[i] for i in positions), official, allow_test)
+    return examples_by_pmid(dataset.select(positions))
 
-    ds = load_dataset(
-        DATASET_NAME, LABELED_CONFIG, revision=revision, split="train", cache_dir=cache_dir
-    )
-    return examples_by_pmid(ds)
+
+def labeled_loader(revision: str, cache_dir: str | None = None):
+    """Open the pinned source lazily, after the split guard has passed."""
+
+    def load(ids: Iterable[str], *, exclude: bool = False, allow_test: bool = False):
+        from datasets import load_dataset
+
+        ds = load_dataset(
+            DATASET_NAME, LABELED_CONFIG, revision=revision, split="train", cache_dir=cache_dir
+        )
+        # Offline Hugging Face fallback can silently resolve to the newest cached revision.
+        if len(revision) == 40 and any(
+            revision not in Path(entry["filename"]).parts for entry in ds.cache_files
+        ):
+            raise ValueError("cached PubMedQA revision differs from the pinned source")
+        return select_examples(ds, ids, exclude=exclude, allow_test=allow_test)
+
+    return load

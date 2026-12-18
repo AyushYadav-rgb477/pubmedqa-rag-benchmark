@@ -159,4 +159,89 @@ _To be written before Phase 4. The test split stays locked until then._
 
 ## Amendments
 
-_None._
+### 2026-12-14 — Exploratory zero-shot prompt v2
+
+The v1 [closed-book](../results/llm/closed_book/dev_metrics.json) and
+[oracle](../results/llm/oracle/dev_metrics.json) dev outputs motivated this amendment.
+We have already seen those results. Keep v1 as the reference for the primary retrieval
+comparison. Test whether explicit label definitions improve recognition of negative
+findings without sacrificing recognition of inconclusive findings.
+
+Use the same dev PMIDs, Qwen revision, quantization, greedy decoding, evidence conditions,
+system message, JSON schema and parser as section 4. Replace only the first task line in
+the user message with the following text. Preserve the blank line before the next block.
+
+```text
+Predict the study's answer to the exact research question. Check the population, comparison, outcome and any negation in the question.
+Choose "yes" when the study supports an affirmative answer.
+Choose "no" when the study supports a negative answer.
+Choose "maybe" when the study leaves the question unresolved or reports conflicting findings.
+Distinguish your own uncertainty from an inconclusive study. A limitation alone does not make a clear finding inconclusive. A non-significant result alone does not establish absence of an effect.
+Use the supplied documents when available. Without documents, give your best estimate from prior knowledge and acknowledge uncertainty in the rationale. Never invent study details or citations.
+```
+
+Run both systems on dev only. No demonstrations or changes to class priors. Preserve
+separate outputs for each prompt. Within each evidence condition report v2 minus v1
+macro-F1, accuracy, per-class recall, predicted label counts, invalid outputs, fabricated
+citations and paired fixes and regressions. Report all conditions even if scores fall.
+Fewer "maybe" predictions alone do not demonstrate improvement. This experiment does
+not measure retrieval or claim support. Any further wording change gets a new version.
+
+### 2026-12-16 — V3 zero-shot and balanced six-shot on dev
+
+V2 closed-book predicted the same label throughout dev. This exploratory follow-up
+tests question-focused wording and a separate intervention with six labeled questions.
+Freeze the V1 system message, document format, JSON instructions, parser, Qwen revision,
+4-bit configuration and greedy decoding from section 4. Replace the V1 task with
+
+```text
+Answer the exact question, including any negation, for the population and outcome asked about.
+Choose "yes" for an affirmative answer and "no" for a negative answer.
+Choose "maybe" when the evidence itself leaves the question open.
+Use supplied documents when present. Otherwise make your best judgment from biomedical knowledge. Keep personal uncertainty in the rationale. Only describe study findings or cite documents you were given.
+```
+
+Run both variants with question only and with the gold abstract context on the same
+100 dev PMIDs. In six-shot only, insert six training question and label pairs between
+the task and the target. No demonstration abstracts, conclusions, rationales or citations.
+Use the same examples in both conditions. Normalize whitespace and case for duplicate
+checks, exclude matches to any dev question or PMID, and rank training PMIDs by ascending
+SHA-256 of UTF-8 `42:<PMID>`. Take the first unused question per slot in the fixed order
+yes, no, maybe, no, maybe, yes. Record the ordered PMIDs, labels and content hash.
+Check rendered chat lengths including 512 reserved output tokens against the model
+context limit. Abort on overflow without truncating or dropping examples.
+
+Compare six-shot minus zero-shot within each evidence condition using paired PMIDs.
+Report macro-F1 first, accuracy, per-label recall and prediction counts, invalid answers,
+fabricated citations, fixes and regressions. Report declines as well as gains. These
+comparisons measure prompt sensitivity on a previously examined split. Keep V1 as
+the primary retrieval reference and leave the official test split locked.
+
+## V4 closed-book diagnostics on dev
+
+Use the 100 registered development questions and the pinned Qwen model from
+`configs/llm.yaml`. Reuse the V1 system message and V3 task paragraph. Supply no
+abstract, conclusion or target label. Use greedy generation with a 128-token
+budget and reject overflow before inference. The four experiments produce six
+prediction files per session.
+
+| Experiment | Decision rule |
+|---|---|
+| A | Request one label and match the entire stripped, lowercased response. |
+| B | Use A's exact prompt and score each lowercase candidate as a continuation. |
+| C | Request a label on line one and a one-sentence explanation on line two. Score only line one, even if the explanation is missing. |
+| D | Repeat A with three separate balanced sets of six training question-label pairs. |
+
+For B, sum token log probabilities with the causal shift, excluding the prefix
+and EOS, without length normalization. Break exact ties in yes, no, maybe order.
+Save raw log scores and their three-way softmax. These relative weights do not
+measure calibrated confidence. Score malformed generated labels as incorrect.
+
+For D, use V3's fixed label order and SHA-256 ordering. After each set remove
+all training rows matching its normalized questions before selecting the next.
+Report all three results, their mean and population standard deviation.
+Compare each run with A by PMID, reporting macro-F1, accuracy, per-label
+recall, prediction counts, invalid outputs, fixes and regressions. The three
+sets reuse the same questions. Do not pool them as independent observations.
+This exploratory analysis cannot establish factual support or retrieval gains.
+V1 remains the primary reference. The official test split stays locked.

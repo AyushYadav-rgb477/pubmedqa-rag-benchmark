@@ -10,7 +10,6 @@ The test split is refused unless --allow-test is given (reserved for Phase 4).
 from __future__ import annotations
 
 import argparse
-import functools
 from pathlib import Path
 
 from biomedqa.env import configure_safe_env
@@ -19,12 +18,13 @@ configure_safe_env()
 
 from biomedqa.classifier.core import probs_to_predictions, run_config_hash  # noqa: E402
 from biomedqa.config import load_config, resolve  # noqa: E402
-from biomedqa.data.pubmedqa import load_all_labeled  # noqa: E402
+from biomedqa.data.pubmedqa import labeled_loader  # noqa: E402
 from biomedqa.data.splits import DEFAULT_SPLITS_FILE, get_split_examples  # noqa: E402
-from biomedqa.fileio import write_json  # noqa: E402
+from biomedqa.fileio import staged_outputs, write_json  # noqa: E402
 from biomedqa.guard import check_split_access  # noqa: E402
+from biomedqa.hashing import sha256_file  # noqa: E402
 from biomedqa.io import write_predictions  # noqa: E402
-from biomedqa.scoring.report import score_file  # noqa: E402
+from biomedqa.scoring.report import gold_labels, score_split  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -42,9 +42,9 @@ def main(argv: list[str] | None = None) -> None:
 
     cfg = load_config(resolve(args.config))
     revision = load_config(resolve(cfg["data_config"]))["dataset"]["revision"]
-    load_all = functools.cache(lambda: load_all_labeled(revision, cache_dir=args.cache_dir))
+    load_rows = labeled_loader(revision, cache_dir=args.cache_dir)
     examples = get_split_examples(
-        args.split, load_all, args.splits_file, allow_test=args.allow_test
+        args.split, load_rows, args.splits_file, allow_test=args.allow_test
     )
 
     import torch
@@ -62,12 +62,16 @@ def main(argv: list[str] | None = None) -> None:
         cfg_hash=run_config_hash(cfg, args.seed),
         extra={"seed": args.seed},
     )
-    write_predictions(args.out, preds)
-    report = score_file(
-        args.out, args.split, splits_file=args.splits_file, allow_test=args.allow_test
+    report = score_split(
+        preds, args.split, args.splits_file, allow_test=args.allow_test, gold=gold_labels(examples)
     )
-    report["predictions_file"] = Path(args.out).name
-    write_json(Path(args.out).with_suffix(".metrics.json"), report)
+    path = Path(args.out)
+    metrics = path.with_suffix(".metrics.json")
+    with staged_outputs(path, metrics) as stage:
+        write_predictions(stage / path.name, preds)
+        report["predictions_file"] = path.name
+        report["predictions_sha256"] = sha256_file(stage / path.name)
+        write_json(stage / metrics.name, report)
     print(f"{args.split}: accuracy={report['accuracy']:.4f} macro_f1={report['macro_f1']:.4f}")
 
 

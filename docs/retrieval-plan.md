@@ -6,9 +6,9 @@ corresponding run. The official test set stays locked through Phase 3.
 
 ## What changed when the model received its own study?
 
-Run `python scripts/compare_llm_dev.py` after installing the dev dependencies. The script
-verifies file checksums, compares run settings and pairs predictions by PMID. It checks
-agreement between saved gold labels. Independent validation against the dataset is still due.
+Run `python scripts/compare_llm_dev.py` after installing `.[corpus]`. The script
+verifies file checksums, compares run settings and pairs predictions by PMID. It verifies
+both sets of saved gold labels against the pinned PubMedQA dev rows.
 
 | Gold | Wrong to correct | Correct to wrong | Both correct | Both wrong |
 | --- | ---: | ---: | ---: | ---: |

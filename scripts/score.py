@@ -2,7 +2,7 @@
 
 Usage:
     python scripts/score.py results/classifier/seed0/dev_predictions.jsonl --split dev \
-        --out results/classifier/seed0/dev_metrics.json
+        --out dev_rescored.json
 
 The test split is refused unless --allow-test is given (reserved for Phase 4).
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 from biomedqa.data.splits import DEFAULT_SPLITS_FILE
 from biomedqa.fileio import write_json
@@ -29,6 +30,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--allow-test", action="store_true", help="Phase 4 only")
     args = ap.parse_args(argv)
 
+    if args.out and Path(args.out).resolve() == Path(args.predictions).resolve():
+        ap.error("metrics output must differ from predictions")
     report = score_file(
         args.predictions,
         args.split,

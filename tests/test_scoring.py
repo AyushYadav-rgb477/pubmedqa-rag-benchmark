@@ -187,7 +187,13 @@ def test_score_split_dev(split_file: Path, tmp_path: Path) -> None:
     preds = _preds_for(_dev_ids(split_file))
     out = tmp_path / "p.jsonl"
     write_predictions(out, preds)
-    rep = score_file(out, "dev", splits_file=split_file, n_resamples=200)
+    rep = score_file(
+        out,
+        "dev",
+        splits_file=split_file,
+        n_resamples=200,
+        gold=dict.fromkeys(_dev_ids(split_file), "yes"),
+    )
     assert rep["n"] == 10
     assert rep["n_parse_failures"] == 5
     assert rep["split"] == "dev"
@@ -215,3 +221,33 @@ def test_score_split_refuses_mixed_systems(split_file: Path) -> None:
     preds = _preds_for(ids[:5], system="a") + _preds_for(ids[5:], system="b")
     with pytest.raises(ValueError, match="mixed"):
         score_split(preds, "dev", split_file, n_resamples=10)
+
+
+def test_reject_tampered_gold_and_duplicate(split_file):
+    ids = _dev_ids(split_file)
+    preds = _preds_for(ids)
+    gold = dict.fromkeys(ids, "yes")
+    with pytest.raises(ValueError, match="gold label mismatch"):
+        score_split(preds, "dev", split_file, gold={**gold, ids[0]: "no"})
+    with pytest.raises(ValueError, match="duplicate"):
+        score_split([*preds, preds[0]], "dev", split_file, gold=gold)
+
+
+def test_standalone_scoring_checks_source_gold(split_file, tmp_path, monkeypatch, row_factory):
+    from biomedqa.data.pubmedqa import examples_by_pmid
+    from biomedqa.scoring import report
+
+    ids = _dev_ids(split_file)
+    path = tmp_path / "preds.jsonl"
+    write_predictions(path, _preds_for(ids))
+
+    def source(revision):
+        def load(requested, **kw):
+            assert set(requested) == set(ids)
+            return examples_by_pmid([row_factory(int(i), "no") for i in requested])
+
+        return load
+
+    monkeypatch.setattr(report, "labeled_loader", source)
+    with pytest.raises(ValueError, match="gold label mismatch"):
+        score_file(path, "dev", splits_file=split_file)

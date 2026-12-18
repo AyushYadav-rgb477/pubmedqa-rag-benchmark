@@ -1,0 +1,3 @@
+base: configs/llm.yaml
+max_new_tokens: 128
+demo_sets: 3

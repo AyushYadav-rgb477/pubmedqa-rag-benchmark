@@ -138,7 +138,11 @@ def read_splits(path: str | Path = DEFAULT_SPLITS_FILE) -> Splits:
     for name in SPLIT_NAMES:
         entry = obj["splits"][name]
         ids = tuple(str(i) for i in entry["ids"])
-        if len(ids) != entry["n"] or ids_checksum(ids) != entry["sha256"]:
+        if (
+            len(set(ids)) != len(ids)
+            or len(ids) != entry["n"]
+            or ids_checksum(ids) != entry["sha256"]
+        ):
             raise SplitIntegrityError(f"checksum or size mismatch in split {name!r}")
         parts[name] = ids
     splits = Splits(**parts)
@@ -174,14 +178,14 @@ def load_split_ids(
 
 def get_split_examples(
     name: str,
-    load_all: Callable[[], Mapping[str, Example]],
+    load: Callable[..., Mapping[str, Example]],
     path: str | Path = DEFAULT_SPLITS_FILE,
     *,
     allow_test: bool = False,
 ) -> list[Example]:
     """Examples of one split, in sorted PMID order. The lock is checked before any loading."""
     ids = load_split_ids(name, path, allow_test=allow_test)
-    examples = load_all()
+    examples = load(ids, allow_test=allow_test and name == TEST_SPLIT)
     missing = [i for i in ids if i not in examples]
     if missing:
         raise KeyError(f"{len(missing)} split ids are missing from the dataset")
@@ -199,17 +203,13 @@ def read_id_list(path: str | Path) -> list[str]:
 
 
 def build_splits_from_config(
-    cfg: Mapping[str, Any], load_all: Callable[[], Mapping[str, Example]]
+    cfg: Mapping[str, Any], load: Callable[..., Mapping[str, Example]]
 ) -> tuple[Splits, dict[str, Any]]:
     """Build splits as registered in the protocol. Test labels are dropped before splitting."""
     s = cfg["splits"]
     test_ids = read_id_list(s["official_test_pmids"])
-    examples = load_all()
-    missing = set(test_ids) - set(examples)
-    if missing:
-        raise KeyError(f"{len(missing)} official test PMIDs are not in the dataset")
-    test_set = set(test_ids)
-    pool_labels = {p: ex.label for p, ex in examples.items() if p not in test_set}
+    examples = load(test_ids, exclude=True)
+    pool_labels = {p: ex.label for p, ex in examples.items()}
     splits = make_splits(
         pool_labels,
         test_ids,

@@ -177,7 +177,7 @@ def test_get_split_examples_checks_lock_before_loading(tmp_path: Path, row_facto
 
     rows = [row_factory(int(i)) for i in (*s.train, *s.dev, *s.test)]
     examples = examples_by_pmid(rows)
-    dev = get_split_examples("dev", lambda: examples, path)
+    dev = get_split_examples("dev", lambda ids, **kw: {i: examples[i] for i in ids}, path)
     assert [e.pmid for e in dev] == list(s.dev)
 
 
@@ -188,7 +188,7 @@ def test_build_splits_from_config_never_reads_test_labels(tmp_path: Path, row_fa
     pool = _pool()
     test_ids = [str(i) for i in range(1, 51)]
     rows = [row_factory(int(p), lab) for p, lab in pool.items()]
-    rows += [row_factory(int(t), "yes") for t in test_ids]
+    rows += [{"pubid": int(t)} for t in test_ids]  # forbidden rows have no label or context
     (tmp_path / "test.txt").write_text("\n".join(test_ids) + "\n", encoding="utf-8")
     cfg = {
         "dataset": {"name": "fake", "config": "pqa_labeled", "revision": "r"},
@@ -201,7 +201,23 @@ def test_build_splits_from_config_never_reads_test_labels(tmp_path: Path, row_fa
             "n_test": 50,
         },
     }
-    splits, meta = build_splits_from_config(cfg, lambda: examples_by_pmid(rows))
+    from biomedqa.data.pubmedqa import select_examples
+
+    class Dataset:
+        def select_columns(self, column):
+            assert column == "pubid"
+            return {"pubid": [r["pubid"] for r in rows]}
+
+        def select(self, positions):
+            assert all(i < len(pool) for i in positions)
+            return [rows[i] for i in positions]
+
+    def load(ids, **kwargs):
+        return select_examples(Dataset(), ids, **kwargs)
+
+    splits, meta = build_splits_from_config(cfg, load)
+    assert set(load(splits.dev)) == set(splits.dev)
+    assert set(load(splits.train)) == set(splits.train)
     assert set(splits.test) == set(test_ids)
     assert set(meta["label_counts"]) == {"train", "dev"}
     assert sum(meta["label_counts"]["train"].values()) == 80

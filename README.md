@@ -16,6 +16,20 @@ fine-tuned PubMedBERT classifier?
 
 LLM: `Qwen/Qwen2.5-7B-Instruct` in 4-bit on a free Colab T4.
 
+## V4 closed-book diagnostics
+
+[Open the V4 notebook in Colab](https://colab.research.google.com/github/AyushYadav-rgb477/pubmedqa-rag-benchmark/blob/main/notebooks/04_v4_dev_colab.ipynb)
+and run Steps 1–6 on a T4. A generates one label, B scores candidate labels,
+C answers before explaining and D repeats A with three balanced demonstration sets.
+Each condition uses the same 100 dev questions. See the
+[protocol](docs/experiment-protocol.md#v4-closed-book-diagnostics-on-dev).
+
+Drive stores outputs under `MyDrive/biomedqa/results/llm/v4` and resumable
+responses under `MyDrive/biomedqa/llm_cache/v4`. Run Steps 1, 5 and 6 to
+verify and export a completed session on CPU. The ZIP contains six sets of
+predictions, metrics and run metadata, plus the paired comparison.
+For a local GPU with the LLM and corpus extras, run `python scripts/run_v4_dev.py`.
+
 ## Results
 
 Generated from the files in `results/` by `scripts/update_readme_results.py`; a test fails if
@@ -73,10 +87,57 @@ GPU steps run on Google Colab (T4) with the notebooks in `notebooks/`:
 |---|---|---|
 | 1 | [`01_classifier_colab.ipynb`](notebooks/01_classifier_colab.ipynb) | `results/classifier/` |
 | 2 | [`02_llm_colab.ipynb`](notebooks/02_llm_colab.ipynb) | `results/llm/` |
+| 2.5 | [V3 zero-shot and balanced six-shot](notebooks/03_v3_dev_colab.ipynb) | `results/llm/v3/` |
 
 The majority baseline runs on CPU: `python scripts/run_majority.py --split dev`.
 
-Score any prediction file: `python scripts/score.py <predictions.jsonl> --split dev`.
+### V3 zero-shot vs balanced six-shot
+
+Open the [combined notebook](notebooks/03_v3_dev_colab.ipynb) on a T4 and run Steps 1–6.
+It loads Qwen once for four dev runs. Each condition uses the same 100 questions.
+Zero-shot and six-shot share the same instructions. Six-shot adds two training questions
+per label and excludes dev PMIDs and normalized question matches. See the
+[registered selection procedure](docs/experiment-protocol.md#amendments).
+
+The runner checks context lengths before generation. Rerun after a disconnect to reuse
+matching cached responses. To download a completed run, execute Steps 1, 5 and 6.
+Extract `llm_v3_results.zip` under `results/llm/`. Each condition has a metrics file,
+predictions and run metadata. The shared `comparison.json` records hashes and paired
+six-shot minus zero-shot changes for each evidence condition. Keep the cache private.
+
+On a compatible GPU with the LLM and corpus extras installed, run
+`python scripts/run_v3_dev.py`. This command accepts no test split.
+
+### Exploratory prompt v2
+
+The [registered amendment](docs/experiment-protocol.md#amendments) changes the task
+instructions only. Run both conditions on a GPU with the same model and decoding settings.
+
+```sh
+python scripts/run_llm.py --split dev --system closed_book --prompt-version v2
+python scripts/run_llm.py --split dev --system oracle --prompt-version v2
+```
+
+The CLI defaults to v1. V2 uses its own cache keys and writes under `results/llm/v2/`.
+Use `--limit 3` for a preview that populates only the response cache. Compare each system
+to its own v1 baseline. V2 is restricted to dev and has no reported scores yet.
+
+### Run integrity
+
+Install the dataset extra with `pip install -e ".[corpus]"` for standalone scoring.
+Run `python scripts/score.py <predictions.jsonl> --split dev` to check PMIDs and gold
+labels against the pinned source. The first run needs a dataset download unless cached.
+The source may cache the full archive. Application code selects rows by PMID before
+converting examples or reading labels. The test lock still applies.
+
+New classifier runs default to `results/classifier-verified/`. Use the same output
+and checkpoint directories to resume. Each seed needs a valid `complete.json` with
+matching artifact hashes, inputs and checkpoint settings. If a run is incomplete,
+restore the original files or provide fresh directories. Historical results under
+`results/classifier/` remain available for reporting.
+
+Use one writer per output directory. Predictions and metadata are staged before
+publication. Only consume a completed run with matching prediction and metrics hashes.
 Rebuild the table: `python scripts/update_readme_results.py`.
 
 ## Project docs
