@@ -198,6 +198,40 @@ overflow. Log requested and included IDs separately. Select the smallest
 depth tied for highest dev macro-F1. Run generation and claim annotation
 separately from these retrieval and closed-book diagnostics.
 
+### Phase 3 reader and claim review on dev
+
+After inspecting retrieval metrics, add exploratory BM25 and dense controls
+at depth 3 alongside the registered hybrid sweep. Compare all five runs
+against the frozen V1 closed-book and oracle predictions on identical PMIDs.
+Use V1 Qwen, its original JSON prompt and greedy decoding. No question-only
+calibration is applied to evidence runs. Report paired fixes, regressions,
+accuracy and macro-F1 changes in percentage points with percentile intervals
+from 10,000 paired question resamples using seed 42. Report both retrieval
+and packing misses. An included source article does not guarantee support.
+The chosen depth is exploratory because selection and comparison reuse dev.
+
+For each question across all seven systems, give reviewers the same question
+and source abstract context without the conclusion. Keep the private review
+directory out of the ZIP and Git. Copy the template before editing. Two
+reviewers should independently pilot the same items, agree on atomic claim
+boundaries, measure verdict agreement and adjudicate conflicts before scoring.
+Reviewers must never see the mapping key or the system outputs side by side.
+Remove citation markers from the review text. Do not infer a system from style.
+
+Split the rationale into minimal checkable statements, preserving population,
+direction, quantities and negation. Enter each as an object in `claims` with
+`text` and one `verdict`. Use `supported` when the context entails it,
+`contradicted` when the context conflicts with it, and `insufficient` when
+the context cannot resolve it. Skip pure opinions or uncertainty without
+factual content. Mark every item `reviewed` as true, including empty lists.
+Save the final same-ID list as `adjudicated.json` beside `template.json`.
+
+Score (contradicted + insufficient) / all factual claims. A zero denominator
+is undefined. Report empty rationales, invalid answers, question coverage,
+and paired rate changes against closed-book with the same bootstrap settings.
+This measures support within a fixed packet. Citation numbering alone cannot
+establish entailment or real-world truth.
+
 ## 6. Test-set evaluation
 
 _To be written before Phase 4. The test split stays locked until then._
